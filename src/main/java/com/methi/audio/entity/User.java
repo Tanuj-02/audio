@@ -1,5 +1,6 @@
 package com.methi.audio.entity;
 
+import com.methi.audio.enums.AuthProvider;
 import com.methi.audio.enums.Role;
 import jakarta.persistence.*;
 import lombok.*;
@@ -25,6 +26,11 @@ public class User {
     private String email;
     @Column(nullable = false)
     private String password;
+    @Enumerated(EnumType.STRING)
+    private AuthProvider authProvider;
+    private boolean emailVerified = false;
+    private String otp;
+    private LocalDateTime otpExpiry;
     @Enumerated(EnumType.STRING)
     private Role role;
     @CreationTimestamp

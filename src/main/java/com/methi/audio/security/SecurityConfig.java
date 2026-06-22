@@ -20,10 +20,12 @@ public class SecurityConfig {
 
     private final jwtFilter jwtFilter;
     private final CustomUserDetailService customUserDetailService;
+    private final OAuth2SuccessHandler oAuth2SuccessHandler;
 
-    public SecurityConfig(jwtFilter jwtFilter, CustomUserDetailService customUserDetailService) {
+    public SecurityConfig(jwtFilter jwtFilter, CustomUserDetailService customUserDetailService, OAuth2SuccessHandler oAuth2SuccessHandler) {
         this.jwtFilter = jwtFilter;
         this.customUserDetailService = customUserDetailService;
+        this.oAuth2SuccessHandler = oAuth2SuccessHandler;
     }
 
     @Bean
@@ -33,7 +35,7 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(request -> request
                         .requestMatchers("/health").permitAll()
-                        .requestMatchers("/auth/**").permitAll()
+                        .requestMatchers("/auth/**", "/oauth2/**").permitAll()
                         .requestMatchers("/doc","/swagger-ui/**","/v3/api-docs/**",
                                 "/error",
                                 "/ws/**",
@@ -44,6 +46,9 @@ public class SecurityConfig {
                         .anyRequest().authenticated()
                 )
 //                .httpBasic(Customizer.withDefaults())
+                .oauth2Login(oauth -> oauth
+                        .successHandler(oAuth2SuccessHandler)
+                )
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
         return httpSecurity.build();
     }
