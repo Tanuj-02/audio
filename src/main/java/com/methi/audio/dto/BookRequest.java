@@ -26,10 +26,6 @@ public class BookRequest {
     @NotNull
     private String description;
     @NotNull
-    private String imageURL;
-    @NotNull
-    private String audioURL;
-    @NotNull
     private List<String> category;
     @NotNull
     private Double price;

@@ -8,9 +8,15 @@ import com.methi.audio.exception.AppException;
 import com.methi.audio.repository.AuthorRepository;
 import com.methi.audio.repository.BookRepository;
 import org.modelmapper.ModelMapper;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 
@@ -19,36 +25,49 @@ public class bookService {
     private final BookRepository bookRepository;
     private final ModelMapper modelMapper;
     private final AuthorRepository authorRepository;
+    private final S3Service s3Service;
 
-    public bookService(BookRepository bookRepository, ModelMapper modelMapper, AuthorRepository authorRepository) {
+    public bookService(BookRepository bookRepository, ModelMapper modelMapper, AuthorRepository authorRepository, S3Service s3Service) {
         this.bookRepository = bookRepository;
         this.modelMapper = modelMapper;
         this.authorRepository = authorRepository;
+        this.s3Service = s3Service;
     }
 
-    public BookResponse addBook(BookRequest bookRequest) {
+    public BookResponse createBook(BookRequest bookRequest, MultipartFile image, MultipartFile audio) throws IOException {
+
         Author author;
-        if(bookRequest.getAuthorId() != null){
-            author = authorRepository.findById(bookRequest.getAuthorId()).orElseThrow(
-                    () ->  new AppException("Author with id " + bookRequest.getAuthorId() + " notFound", HttpStatus.NOT_FOUND)
+
+        if (bookRequest.getAuthorId() != null) {
+
+            author = authorRepository.findById(bookRequest.getAuthorId())
+                    .orElseThrow(() ->
+                            new AppException(
+                                    "Author with id " + bookRequest.getAuthorId() + " notFound",
+                                    HttpStatus.NOT_FOUND));
+
+        } else {
+
+            author = modelMapper.map(
+                    bookRequest.getAuthorRequest(),
+                    Author.class
             );
-        } else{
-            author = modelMapper.map(bookRequest.getAuthorRequest(), Author.class);
+
             author = authorRepository.save(author);
         }
 
-        Book book = new Book();
+        String imageKey = s3Service.uploadImage(image);
+        String audioKey = s3Service.uploadAudio(audio);
 
+        Book book = new Book();
         book.setTitle(bookRequest.getTitle());
         book.setDescription(bookRequest.getDescription());
-        book.setImageURL(bookRequest.getImageURL());
-        book.setAudioURL(bookRequest.getAudioURL());
+        book.setImageURL(imageKey);
+        book.setAudioURL(audioKey);
         book.setCategory(bookRequest.getCategory());
         book.setPrice(bookRequest.getPrice());
         book.setFree(bookRequest.getFree());
-
         book.setAuthor(author);
-
         book.setAverageRating(0.0);
         book.setReviewCount(0);
 
@@ -71,34 +90,98 @@ public class bookService {
         Book book = bookRepository.findById(id).orElseThrow(
                 () -> new AppException("Book with id " + id + " notFound", HttpStatus.NOT_FOUND)
         );
-
-        return modelMapper.map(book, BookResponse.class);
-    }
-
-    public BookResponse updateBook(int id, BookRequest bookRequest) {
-        Book book = bookRepository.findById(id).orElseThrow(
-                () -> new AppException("Book with id " + id + " notFound", HttpStatus.NOT_FOUND)
+        BookResponse response =
+                modelMapper.map(book, BookResponse.class);
+        response.setImageURL(
+                s3Service.getFileUrl(
+                        book.getImageURL()
+                )
         );
 
-        Author author = authorRepository.findById(bookRequest.getAuthorId()).orElseThrow(()->new AppException("Author with id " + bookRequest.getAuthorId() + " notFound", HttpStatus.NOT_FOUND));
+        response.setAudioURL(
+                s3Service.getFileUrl(
+                        book.getAudioURL()
+                )
+        );
+        return response;
+    }
+
+    public BookResponse updateBook(int id, BookRequest bookRequest, MultipartFile image, MultipartFile audio) throws IOException {
+
+        Book book = bookRepository.findById(id)
+                .orElseThrow(() ->
+                        new AppException(
+                                "Book with id " + id + " notFound",
+                                HttpStatus.NOT_FOUND));
+
+        Author author;
+
+        if (bookRequest.getAuthorId() != null) {
+
+            author = authorRepository.findById(bookRequest.getAuthorId())
+                    .orElseThrow(() ->
+                            new AppException(
+                                    "Author with id " +
+                                            bookRequest.getAuthorId() +
+                                            " notFound",
+                                    HttpStatus.NOT_FOUND));
+
+        } else {
+
+            author = book.getAuthor();
+
+            author.setName(bookRequest.getAuthorRequest().getName());
+            author.setAbout(bookRequest.getAuthorRequest().getAbout());
+        }
 
         book.setTitle(bookRequest.getTitle());
         book.setDescription(bookRequest.getDescription());
         book.setCategory(bookRequest.getCategory());
-        book.setImageURL(bookRequest.getImageURL());
-        book.setAudioURL(bookRequest.getAudioURL());
         book.setPrice(bookRequest.getPrice());
         book.setFree(bookRequest.getFree());
 
-        if(bookRequest.getAuthorId() == null){
-            author.setName(bookRequest.getAuthorRequest().getName());
-            author.setAbout(bookRequest.getAuthorRequest().getAbout());
+        if (image != null && !image.isEmpty()) {
+            s3Service.deleteFile(book.getImageURL());
+
+            String imageKey = s3Service.uploadImage(image);
+
+            book.setImageURL(imageKey);
+        }
+
+        if (audio != null && !audio.isEmpty()) {
+            s3Service.deleteFile(book.getAudioURL());
+
+            String audioKey = s3Service.uploadAudio(audio);
+
+            book.setAudioURL(audioKey);
         }
 
         book.setAuthor(author);
 
         Book updatedBook = bookRepository.save(book);
+
         return modelMapper.map(updatedBook, BookResponse.class);
     }
 
+    public Page<BookResponse> getBooks(
+            String search,
+            int page,
+            int size,
+            String sortBy) {
+
+        Pageable pageable =
+                PageRequest.of(page, size, Sort.by(sortBy));
+
+        Page<Book> books;
+
+        if(search == null || search.isBlank()) {
+            books = bookRepository.findAll(pageable);
+        }
+        else {
+            books = bookRepository.searchBooks(search, pageable);
+        }
+
+        return books.map(book ->
+                modelMapper.map(book, BookResponse.class));
+    }
 }
