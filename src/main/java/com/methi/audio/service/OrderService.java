@@ -31,6 +31,20 @@ public class OrderService {
         this.userRepository = userRepository;
     }
 
+    public List<OrderResponse> getUserOrders() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        String username = authentication.getName();
+
+        User user = userRepository.findByUsername(username).orElseThrow(
+                () -> new AppException("User not found", HttpStatus.NOT_FOUND)
+        );
+
+        return orderRepository.findAll().stream()
+                .filter(order -> order.getUser().getId() == user.getId() && 
+                        order.getStatus() == OrderStatus.COMPLETED)
+                .map(this::mapToOrderResponse)
+                .toList();
+    }
 
     public @Nullable OrderResponse placeOrder(OrderRequest orderRequest) {
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();

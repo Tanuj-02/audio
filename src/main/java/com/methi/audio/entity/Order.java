@@ -41,4 +41,8 @@ public class Order {
             inverseJoinColumns = @JoinColumn(name = "books_id"))
     private List<Book> books = new ArrayList<>();
 
+    // Payment relationship for Razorpay integration
+    @OneToOne(mappedBy = "order", cascade = CascadeType.ALL)
+    private Payment payment;
+
 }
